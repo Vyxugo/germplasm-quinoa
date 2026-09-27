@@ -4,11 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Catálogo de Quinua</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="estilos.css" />
 </head>
 <body>
 
-  <main id="libro">
+  <div class="libro-viewport">
+    <main id="libro">
     <!-- ===================== -->
     <!-- PORTADA -->
     <!-- ===================== -->
@@ -56,6 +60,7 @@
       </div>
     </section>
   </main>
+  </div>
 
   <script>
     const SHEET_ID = "1Rq304iX6UYhdvwDt7oaQHAIpIgtWKvEJb3WreFOw0Fw";
@@ -80,17 +85,6 @@
         .trim()
         .replace(/\s+/g, "-")
         .replace(/[^a-zA-Z0-9_-]/g, "-");
-    }
-
-    function irAFichaPorHash() {
-      if (!window.location.hash) return;
-
-      const id = decodeURIComponent(window.location.hash.substring(1));
-      const ficha = document.getElementById(id);
-
-      if (ficha) {
-        ficha.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
     }
 
     function normalizeKey(text) {
@@ -429,11 +423,220 @@
       return rows.map(row => rowToObject(headers, row));
     }
 
+    /* =========================================================
+       LIBRO / VISOR
+       - Muestra una sola página a la vez (como un libro real)
+       - La "segunda hoja" se mueve al final, después de las fichas
+       - Reproduce un sonido de "pasar página" en cada cambio
+       ========================================================= */
+
+    let paginasLibro = [];
+    let indiceActual = 0;
+    let audioCtx = null;
+
+    function obtenerAudioCtx() {
+      if (!audioCtx) {
+        const AudioContextRef = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextRef) return null;
+        audioCtx = new AudioContextRef();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function reproducirSonidoPagina() {
+      const ctx = obtenerAudioCtx();
+      if (!ctx) return;
+
+      try {
+        const ahora = ctx.currentTime;
+
+        // 1) Deslizamiento de la hoja (sube y baja de intensidad, como un "swish")
+        const duracionSwish = 0.22;
+        const bufferSwish = ctx.createBuffer(1, Math.floor(ctx.sampleRate * duracionSwish), ctx.sampleRate);
+        const dataSwish = bufferSwish.getChannelData(0);
+        for (let i = 0; i < dataSwish.length; i++) {
+          const envolvente = Math.sin((i / dataSwish.length) * Math.PI);
+          dataSwish[i] = (Math.random() * 2 - 1) * envolvente;
+        }
+
+        const swish = ctx.createBufferSource();
+        swish.buffer = bufferSwish;
+
+        const filtroSwish = ctx.createBiquadFilter();
+        filtroSwish.type = "bandpass";
+        filtroSwish.Q.value = 0.7;
+        filtroSwish.frequency.setValueAtTime(1400, ahora);
+        filtroSwish.frequency.exponentialRampToValueAtTime(3200, ahora + duracionSwish * 0.6);
+        filtroSwish.frequency.exponentialRampToValueAtTime(1200, ahora + duracionSwish);
+
+        const ganSwish = ctx.createGain();
+        ganSwish.gain.setValueAtTime(0.0001, ahora);
+        ganSwish.gain.exponentialRampToValueAtTime(0.4, ahora + 0.05);
+        ganSwish.gain.exponentialRampToValueAtTime(0.0001, ahora + duracionSwish);
+
+        swish.connect(filtroSwish).connect(ganSwish).connect(ctx.destination);
+        swish.start(ahora);
+        swish.stop(ahora + duracionSwish);
+
+        // 2) Pequeño "toque" cuando la hoja se asienta
+        const retardo = duracionSwish * 0.7;
+        const duracionToque = 0.06;
+        const bufferToque = ctx.createBuffer(1, Math.floor(ctx.sampleRate * duracionToque), ctx.sampleRate);
+        const dataToque = bufferToque.getChannelData(0);
+        for (let i = 0; i < dataToque.length; i++) {
+          dataToque[i] = (Math.random() * 2 - 1) * (1 - i / dataToque.length);
+        }
+
+        const toque = ctx.createBufferSource();
+        toque.buffer = bufferToque;
+
+        const filtroToque = ctx.createBiquadFilter();
+        filtroToque.type = "lowpass";
+        filtroToque.frequency.value = 900;
+
+        const ganToque = ctx.createGain();
+        ganToque.gain.setValueAtTime(0.0001, ahora + retardo);
+        ganToque.gain.exponentialRampToValueAtTime(0.25, ahora + retardo + 0.01);
+        ganToque.gain.exponentialRampToValueAtTime(0.0001, ahora + retardo + duracionToque);
+
+        toque.connect(filtroToque).connect(ganToque).connect(ctx.destination);
+        toque.start(ahora + retardo);
+        toque.stop(ahora + retardo + duracionToque);
+      } catch (error) {
+        console.warn("No se pudo reproducir el sonido de página:", error);
+      }
+    }
+
+    function moverSegundaHojaAlFinal(numeroPaginaFinal) {
+      const libro = document.getElementById("libro");
+      const segunda = libro.querySelector(".segunda-hoja");
+      if (!segunda) return;
+
+      if (!segunda.querySelector(".pagina-cierre-numero")) {
+        const numero = document.createElement("div");
+        numero.className = "footer-page pagina-cierre-numero";
+        numero.textContent = numeroPaginaFinal;
+        segunda.appendChild(numero);
+      }
+
+      libro.appendChild(segunda);
+    }
+
+    function crearControlesVisor() {
+      if (document.querySelector(".controles-libro")) return;
+
+      const controles = document.createElement("div");
+      controles.className = "controles-libro";
+      controles.innerHTML = `
+        <button type="button" class="btn-libro btn-anterior" aria-label="Página anterior">&#10094;</button>
+        <div class="contador-libro"></div>
+        <button type="button" class="btn-libro btn-siguiente" aria-label="Página siguiente">&#10095;</button>
+      `;
+      document.body.appendChild(controles);
+
+      controles.querySelector(".btn-anterior").addEventListener("click", irPaginaAnterior);
+      controles.querySelector(".btn-siguiente").addEventListener("click", irPaginaSiguiente);
+    }
+
+    function irPaginaAnterior() {
+      if (indiceActual > 0) mostrarPagina(indiceActual - 1);
+    }
+
+    function irPaginaSiguiente() {
+      if (indiceActual < paginasLibro.length - 1) mostrarPagina(indiceActual + 1);
+    }
+
+    function mostrarPagina(indice, conSonido = true) {
+      const paginaAnterior = paginasLibro[indiceActual];
+      const paginaNueva = paginasLibro[indice];
+      if (!paginaNueva) return;
+
+      const huboCambio = paginaAnterior && paginaAnterior !== paginaNueva;
+
+      paginasLibro.forEach(p => p.classList.remove("pagina-activa", "pagina-entrando"));
+
+      if (huboCambio) {
+        paginaAnterior.classList.add("pagina-saliendo");
+        setTimeout(() => paginaAnterior.classList.remove("pagina-saliendo"), 260);
+      }
+
+      paginaNueva.classList.add("pagina-activa", "pagina-entrando");
+      indiceActual = indice;
+
+      if (conSonido && huboCambio) {
+        reproducirSonidoPagina();
+      }
+
+      history.replaceState(null, "", "#" + encodeURIComponent(paginaNueva.id || ""));
+      actualizarContadorLibro();
+      actualizarBotonesLibro();
+    }
+
+    function actualizarContadorLibro() {
+      const contador = document.querySelector(".contador-libro");
+      if (contador) contador.textContent = `${indiceActual + 1} / ${paginasLibro.length}`;
+    }
+
+    function actualizarBotonesLibro() {
+      const btnAnterior = document.querySelector(".btn-anterior");
+      const btnSiguiente = document.querySelector(".btn-siguiente");
+      if (btnAnterior) btnAnterior.disabled = indiceActual === 0;
+      if (btnSiguiente) btnSiguiente.disabled = indiceActual === paginasLibro.length - 1;
+    }
+
+    function ajustarEscalaLibro() {
+      const libro = document.getElementById("libro");
+      const cmAPx = 37.7952755906;
+      const anchoPagina = 29.7 * cmAPx;
+      const altoPagina = 21.7 * cmAPx;
+      const margenLateral = 40;
+      const margenControles = 110;
+
+      const escalaAncho = (window.innerWidth - margenLateral) / anchoPagina;
+      const escalaAlto = (window.innerHeight - margenControles) / altoPagina;
+      const escala = Math.min(escalaAncho, escalaAlto, 1);
+
+      libro.style.transform = `scale(${escala})`;
+    }
+
+    function inicializarVisorLibro() {
+      const libro = document.getElementById("libro");
+      paginasLibro = Array.from(libro.querySelectorAll(".pagina"));
+
+      crearControlesVisor();
+      ajustarEscalaLibro();
+
+      let indiceInicial = 0;
+      if (window.location.hash) {
+        const id = decodeURIComponent(window.location.hash.substring(1));
+        const idx = paginasLibro.findIndex(p => p.id === id);
+        if (idx >= 0) indiceInicial = idx;
+      }
+
+      mostrarPagina(indiceInicial, false);
+
+      window.addEventListener("resize", ajustarEscalaLibro);
+
+      window.addEventListener("hashchange", () => {
+        const id = decodeURIComponent(window.location.hash.substring(1));
+        const idx = paginasLibro.findIndex(p => p.id === id);
+        if (idx >= 0) mostrarPagina(idx);
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight") irPaginaSiguiente();
+        if (e.key === "ArrowLeft") irPaginaAnterior();
+      });
+    }
+
     async function iniciar() {
       try {
         const datos = await cargarDatos();
         const libro = document.getElementById("libro");
-        let pagina = 3;
+        let pagina = 2; // la portada ya es la página 1
 
         for (const item of datos) {
           const totalConInfo = contarCamposConInfo(item);
@@ -444,16 +647,15 @@
           }
         }
 
-        // Si el usuario entra desde un QR, por ejemplo:
-        // https://vyxugo.github.io/Cat/#UNTRM-367-1005
-        // esta función lo lleva directo a la ficha correspondiente.
-        setTimeout(irAFichaPorHash, 300);
+        // Recién ahora que ya se generaron todas las fichas del Google Sheet,
+        // movemos la "segunda hoja" al final del libro.
+        moverSegundaHojaAlFinal(pagina);
+
+        inicializarVisorLibro();
       } catch (error) {
         console.error("Error al cargar la hoja:", error);
       }
     }
-
-    window.addEventListener("hashchange", irAFichaPorHash);
 
     iniciar();
   </script>
