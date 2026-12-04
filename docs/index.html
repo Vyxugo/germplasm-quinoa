@@ -155,7 +155,9 @@
         `;
       }
 
-      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" />`;
+      // Si la URL está rota (404, repo borrado, etc.) se reemplaza por "Sin imagen".
+      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"
+        onerror="this.outerHTML='<div class=&quot;foto-vacia&quot;><span>Sin imagen</span></div>'" />`;
     }
 
     /* ===================================== */
@@ -210,6 +212,54 @@
     /* TRADUCCIÓN AUTOMÁTICA INGLÉS -> ESPAÑOL */
     /* ===================================== */
 
+    // Caché: si un mismo valor (ej. "purple") ya se tradujo una vez,
+    // no se vuelve a pedir por internet.
+    // Se guarda la PROMESA (no el resultado), así varias fichas que piden
+    // la misma palabra al mismo tiempo comparten una sola petición.
+    // Además se persiste en localStorage para que las siguientes visitas
+    // no tengan que volver a traducir nada.
+    const CLAVE_STORAGE_TRAD = "cacheTraduccionesQuinua_v1";
+    const cacheTraducciones = new Map();
+    let cacheGuardado = {};
+    try {
+      cacheGuardado = JSON.parse(localStorage.getItem(CLAVE_STORAGE_TRAD) || "{}");
+      for (const [k, v] of Object.entries(cacheGuardado)) {
+        cacheTraducciones.set(k, Promise.resolve(v));
+      }
+    } catch (e) { cacheGuardado = {}; }
+
+    let timerGuardado = null;
+    function guardarTraduccion(clave, valor) {
+      cacheGuardado[clave] = valor;
+      clearTimeout(timerGuardado);
+      timerGuardado = setTimeout(() => {
+        try { localStorage.setItem(CLAVE_STORAGE_TRAD, JSON.stringify(cacheGuardado)); } catch (e) {}
+      }, 500);
+    }
+
+    async function pedirTraduccion(limpio, clave) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch(
+          "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t&q=" +
+          encodeURIComponent(limpio),
+          { signal: controller.signal }
+        );
+        const data = await res.json();
+        const traduccion = data?.[0]?.map(parte => parte[0]).join("") || limpio;
+        const claveTraducida = String(traduccion).trim().toLowerCase();
+        const resultado = diccionarioAgricola[claveTraducida] || traduccion;
+        guardarTraduccion(clave, resultado);
+        return resultado;
+      } catch (e) {
+        // No se guarda en caché permanente: se reintentará en la próxima visita.
+        return limpio;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     async function traducirTexto(texto) {
       if (texto === null || texto === undefined) return "";
 
@@ -229,24 +279,10 @@
         return limpio;
       }
 
-      try {
-        const res = await fetch(
-          "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t&q=" +
-          encodeURIComponent(limpio)
-        );
-
-        const data = await res.json();
-        const traduccion = data?.[0]?.map(parte => parte[0]).join("") || limpio;
-        const claveTraducida = String(traduccion).trim().toLowerCase();
-
-        if (diccionarioAgricola[claveTraducida]) {
-          return diccionarioAgricola[claveTraducida];
-        }
-
-        return traduccion;
-      } catch (e) {
-        return limpio;
+      if (!cacheTraducciones.has(clave)) {
+        cacheTraducciones.set(clave, pedirTraduccion(limpio, clave));
       }
+      return cacheTraducciones.get(clave);
     }
 
     async function traducirSiTexto(valor) {
@@ -263,13 +299,29 @@
       const image3 = getField(item, "image_3", "IMAGE_3");
       const image4 = getField(item, "image_4", "IMAGE_4");
 
+      // Todas las traducciones de la ficha se piden a la vez.
+      const [tzona, tPCF, tMSC, tPSH, tPDEN, tPCM, tGH, tDD, tLOD, tSCC, tGS, tEPI] = await Promise.all([
+        traducirSiTexto(getField(item, "AGROECOLOGICAL ZONES", "agroecological zones")),
+        traducirSiTexto(getField(item, "PCF")),
+        traducirSiTexto(getField(item, "MSC")),
+        traducirSiTexto(getField(item, "PSH")),
+        traducirSiTexto(getField(item, "PDEN", "PDE")),
+        traducirSiTexto(getField(item, "PCM")),
+        traducirSiTexto(getField(item, "GH")),
+        traducirSiTexto(getField(item, "DD")),
+        traducirSiTexto(getField(item, "LOD")),
+        traducirSiTexto(getField(item, "SCC")),
+        traducirSiTexto(getField(item, "GS")),
+        traducirSiTexto(getField(item, "EPI"))
+      ]);
+
       const tablaColeccion = [
         renderDescriptor("Nombre Científico", getField(item, "Nombre Científico") || "<em>Chenopodium quinoa</em> Willd."),
         renderDescriptor("Nombre Común", getField(item, "Nombre Común") || "Quinua"),
         renderDescriptor("Código UNTRM", codigo || "SIN CÓDIGO"),
         renderDescriptor(
           "Zona agroecológica",
-          await traducirSiTexto(getField(item, "AGROECOLOGICAL ZONES", "agroecological zones")) || "Quinua de valle"
+          tzona || "Quinua de valle"
         ),
         renderDescriptor("Departamento", getField(item, "DEPARTAMENTO") || "Amazonas"),
         renderDescriptor("Provincia", getField(item, "PROVINCIA") || "Luya"),
@@ -296,47 +348,47 @@
       const tablaCualitativos = [
         renderDescriptor(
           "Color de panoja al 50% de floración",
-          await traducirSiTexto(getField(item, "PCF"))
+          tPCF
         ),
         renderDescriptor(
           "Color del tallo principal",
-          await traducirSiTexto(getField(item, "MSC"))
+          tMSC
         ),
         renderDescriptor(
           "Forma de panoja",
-          await traducirSiTexto(getField(item, "PSH"))
+          tPSH
         ),
         renderDescriptor(
           "Densidad de panoja",
-          await traducirSiTexto(getField(item, "PDEN", "PDE"))
+          tPDEN
         ),
         renderDescriptor(
           "Color de panoja al 50% de madurez fisiológica",
-          await traducirSiTexto(getField(item, "PCM"))
+          tPCM
         ),
         renderDescriptor(
           "Hábito de crecimiento",
-          await traducirSiTexto(getField(item, "GH"))
+          tGH
         ),
         renderDescriptor(
           "Grado de dehiscencia",
-          await traducirSiTexto(getField(item, "DD"))
+          tDD
         ),
         renderDescriptor(
           "Acame",
-          await traducirSiTexto(getField(item, "LOD"))
+          tLOD
         ),
         renderDescriptor(
           "Color de episperma",
-          await traducirSiTexto(getField(item, "SCC"))
+          tSCC
         ),
         renderDescriptor(
           "Forma del grano",
-          await traducirSiTexto(getField(item, "GS"))
+          tGS
         ),
         renderDescriptor(
           "Presencia de <i>Epicauta</i> sp.",
-          await traducirSiTexto(getField(item, "EPI"))
+          tEPI
         )
       ].join("");
 
@@ -632,26 +684,47 @@
       });
     }
 
+    function actualizarListaPaginas() {
+      const libro = document.getElementById("libro");
+      const paginaVisible = paginasLibro[indiceActual];
+      paginasLibro = Array.from(libro.querySelectorAll(".pagina"));
+
+      const nuevoIndice = paginaVisible ? paginasLibro.indexOf(paginaVisible) : 0;
+      indiceActual = nuevoIndice >= 0 ? nuevoIndice : 0;
+
+      actualizarContadorLibro();
+      actualizarBotonesLibro();
+    }
+
     async function iniciar() {
+      const libro = document.getElementById("libro");
+
+      // Mostramos el libro de inmediato (portada + segunda hoja), sin esperar
+      // a que termine de cargar el Google Sheet. Así, si la carga de datos
+      // falla o tarda, el visor igual se ve (no queda la pantalla en blanco).
+      inicializarVisorLibro();
+
       try {
         const datos = await cargarDatos();
-        const libro = document.getElementById("libro");
-        let pagina = 2; // la portada ya es la página 1
 
-        for (const item of datos) {
-          const totalConInfo = contarCamposConInfo(item);
-          if (totalConInfo >= 5) {
-            const fichaHtml = await createFicha(item, pagina);
-            libro.insertAdjacentHTML("beforeend", fichaHtml);
-            pagina += 1;
-          }
-        }
+        const itemsConInfo = datos.filter(item => contarCamposConInfo(item) >= 5);
+
+        // Se generan TODAS las fichas en paralelo (todas las traducciones
+        // salen a la vez, no una por una) y recién al final se insertan
+        // juntas en el documento, en un solo golpe.
+        const fichasHtml = await Promise.all(
+          itemsConInfo.map((item, indice) => createFicha(item, 2 + indice))
+        );
+
+        libro.insertAdjacentHTML("beforeend", fichasHtml.join(""));
+
+        const pagina = 2 + itemsConInfo.length;
 
         // Recién ahora que ya se generaron todas las fichas del Google Sheet,
-        // movemos la "segunda hoja" al final del libro.
+        // movemos la "segunda hoja" al final del libro y refrescamos el
+        // listado de páginas del visor (sin perder la página que se esté viendo).
         moverSegundaHojaAlFinal(pagina);
-
-        inicializarVisorLibro();
+        actualizarListaPaginas();
       } catch (error) {
         console.error("Error al cargar la hoja:", error);
       }
