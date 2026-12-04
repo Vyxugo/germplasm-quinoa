@@ -4,26 +4,53 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Catálogo de Quinua</title>
+  <meta name="description" content="Catálogo de quinua del Banco de Germoplasma de la UNTRM · CEIGRAS" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="estilos.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 </head>
 <body>
+
+  <!-- ===================== -->
+  <!-- BARRA DE HERRAMIENTAS -->
+  <!-- ===================== -->
+  <header class="barra-herramientas" aria-label="Herramientas del catálogo">
+    <button type="button" class="btn-herr" id="btn-inicio" title="Ir a la portada">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      <span>Portada</span>
+    </button>
+    <button type="button" class="btn-herr" id="btn-indice" title="Ir al índice de accesiones">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <span>Índice</span>
+    </button>
+    <form class="buscador" id="buscador" role="search" autocomplete="off">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <input type="search" id="buscar-input" list="lista-codigos" placeholder="Buscar accesión (ej. 1005)" aria-label="Buscar accesión por código" />
+      <datalist id="lista-codigos"></datalist>
+    </form>
+    <button type="button" class="btn-herr btn-pdf" id="btn-pdf" title="Descargar o imprimir el catálogo en PDF">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>PDF</span>
+    </button>
+  </header>
+
+  <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
 
   <div class="libro-viewport">
     <main id="libro">
     <!-- ===================== -->
     <!-- PORTADA -->
     <!-- ===================== -->
-    <section class="pagina portada">
+    <section class="pagina portada" id="portada">
       <div class="header">
         <img src="img/untrm.png" class="logo-left" alt="UNTRM" />
         <img src="img/ceigras_logo.jpeg" class="logo-right" alt="CEIGRAS" />
       </div>
 
       <div class="hero">
-        <img src="img/quinua1.jpeg" class="bg" alt="Portada quinua" />
+        <img src="img/quinua1.jpeg" class="bg" alt="Campo de quinua" />
         <div class="overlay"></div>
 
         <div class="contenido">
@@ -32,15 +59,16 @@
           <h1>QUINUA</h1>
           <div class="linea"></div>
           <p class="sub">DEL BANCO DE GERMOPLASMA DE LA UNTRM</p>
+          <p class="portada-especie"><em>Chenopodium quinoa</em> Willd.</p>
         </div>
       </div>
     </section>
 
     <!-- ===================== -->
-    <!-- SEGUNDA HOJA -->
+    <!-- CONTRAPORTADA (se mueve al final al cargar las fichas) -->
     <!-- ===================== -->
-    <section class="pagina segunda-hoja">
-      <img src="img/quinua2.jpeg" class="fondo-segunda" alt="Quinua 2" />
+    <section class="pagina segunda-hoja" id="contraportada">
+      <img src="img/quinua2.jpeg" class="fondo-segunda" alt="Panojas de quinua" />
       <div class="capa-azul"></div>
 
       <div class="contenido-segunda">
@@ -57,17 +85,66 @@
           <div class="linea linea-centro"></div>
           <p class="subtitulo">DEL BANCO DE GERMOPLASMA DE LA UNTRM</p>
         </div>
+
+        <p class="contra-pie">Chachapoyas, Amazonas · Perú</p>
       </div>
     </section>
   </main>
   </div>
 
   <script>
+    /* =========================================================
+       CONFIGURACIÓN
+       ========================================================= */
     const SHEET_ID = "1Rq304iX6UYhdvwDt7oaQHAIpIgtWKvEJb3WreFOw0Fw";
     const SHEET_NAME = "STable1";
     const SHEET_URL =
       `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?sheet=${encodeURIComponent(SHEET_NAME)}&tqx=out:json`;
 
+    // Dirección pública del catálogo (los QR de cada ficha apuntan aquí).
+    const URL_PUBLICA = "https://vyxugo.github.io/germplasm-quinoa/";
+
+    const NOMBRE_CATALOGO = "Catálogo de quinua del Banco de Germoplasma de la UNTRM";
+    const SIN_DATO = "—";
+
+    // Guardamos el enlace directo (#ficha) antes de que el visor cambie la URL.
+    const HASH_INICIAL = decodeURIComponent(window.location.hash.substring(1));
+
+    /* Descriptores cuantitativos: código de la columna en el sheet,
+       nombre en la ficha, unidad y cantidad de decimales a mostrar. */
+    const DESCRIPTORES_CUANTITATIVOS = [
+      { cod: "DF",   nombre: "Días a 50 % de floración",              unidad: "días", dec: 0 },
+      { cod: "SPAD", nombre: "Contenido de clorofila a 50 % de floración", unidad: "SPAD", dec: 1 },
+      { cod: "PL",   nombre: "Longitud de panoja",                    unidad: "cm",   dec: 1 },
+      { cod: "PD",   nombre: "Diámetro de panoja",                    unidad: "cm",   dec: 1 },
+      { cod: "DPM",  alt: ["PM"], nombre: "Días a 50 % de madurez fisiológica", unidad: "días", dec: 0 },
+      { cod: "PH",   nombre: "Altura de planta",                      unidad: "cm",   dec: 1 },
+      { cod: "SD",   nombre: "Diámetro de tallo",                     unidad: "mm",   dec: 2 },
+      { cod: "TSW",  nombre: "Peso de 1000 semillas",                 unidad: "g",    dec: 2 },
+      { cod: "PB",   nombre: "Peso de 10 panojas",                    unidad: "g",    dec: 2 },
+      { cod: "SW",   nombre: "Peso de semilla de 10 plantas",         unidad: "g",    dec: 1 },
+      { cod: "HI",   nombre: "Índice de cosecha",                     unidad: "%",    dec: 1 },
+      { cod: "IPER", nombre: "Severidad de mildiu",                   unidad: "%",    dec: 0 }
+    ];
+
+    /* Descriptores cualitativos. color:true muestra una muestra de color. */
+    const DESCRIPTORES_CUALITATIVOS = [
+      { cod: "PCF", nombre: "Color de panoja a 50 % de floración", color: true },
+      { cod: "MSC", nombre: "Color del tallo principal", color: true },
+      { cod: "PSH", nombre: "Forma de panoja" },
+      { cod: "PDE", alt: ["PDEN"], nombre: "Densidad de panoja" },
+      { cod: "PCM", nombre: "Color de panoja a madurez fisiológica", color: true },
+      { cod: "GH",  nombre: "Hábito de crecimiento" },
+      { cod: "DD",  nombre: "Grado de dehiscencia" },
+      { cod: "LOD", nombre: "Acame" },
+      { cod: "SCC", nombre: "Color de episperma", color: true },
+      { cod: "GS",  nombre: "Forma del grano" },
+      { cod: "EPI", nombre: "Presencia de <i>Epicauta</i> sp." }
+    ];
+
+    /* =========================================================
+       UTILIDADES
+       ========================================================= */
     function escapeHtml(value) {
       return String(value ?? "")
         .replaceAll("&", "&amp;")
@@ -77,9 +154,7 @@
         .replaceAll("'", "&#039;");
     }
 
-
-    /* Crea un ID seguro para cada ficha usando el código de accesión.
-       Ejemplo: UNTRM-367-1005 -> UNTRM-367-1005 */
+    /* Crea un ID seguro para cada ficha usando el código de accesión. */
     function crearIdFicha(codigo) {
       return String(codigo || "SIN-CODIGO")
         .trim()
@@ -88,10 +163,7 @@
     }
 
     function normalizeKey(text) {
-      return String(text || "")
-        .trim()
-        .toUpperCase()
-        .replace(/\s+/g, " ");
+      return String(text || "").trim().toUpperCase().replace(/\s+/g, " ");
     }
 
     function getCellValue(cell) {
@@ -113,8 +185,7 @@
 
     function getField(item, ...names) {
       for (const name of names) {
-        const key = normalizeKey(name);
-        const value = item[key];
+        const value = item[normalizeKey(name)];
         if (value !== undefined && value !== null && String(value).trim() !== "") {
           return value;
         }
@@ -126,99 +197,165 @@
       let total = 0;
       for (const key in item) {
         const value = item[key];
-        if (value !== null && value !== undefined && String(value).trim() !== "") {
-          total += 1;
-        }
+        if (value !== null && value !== undefined && String(value).trim() !== "") total += 1;
       }
       return total;
     }
-
-    function renderDescriptor(nombre, valor) {
-      if (valor === null || valor === undefined || String(valor).trim() === "") {
-        return "";
-      }
-
-      return `
-        <tr>
-          <td class="desc-label">${nombre}</td>
-          <td class="desc-value">${valor}</td>
-        </tr>
-      `;
-    }
-
-    function renderImageBox(src, alt) {
-      if (!src || String(src).trim() === "") {
-        return `
-          <div class="foto-vacia">
-            <span>Sin imagen</span>
-          </div>
-        `;
-      }
-
-      // Si la URL está rota (404, repo borrado, etc.) se reemplaza por "Sin imagen".
-      return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async"
-        onerror="this.outerHTML='<div class=&quot;foto-vacia&quot;><span>Sin imagen</span></div>'" />`;
-    }
-
-    /* ===================================== */
-    /* DICCIONARIO TÉCNICO AGRÍCOLA */
-    /* ===================================== */
-
-    const diccionarioAgricola = {
-      "loose": "laxa",
-      "compact": "compacta",
-      "intermediate": "intermedia",
-      "erect": "erecto",
-      "semi-erect": "semierecto",
-      "prostrate": "postrado",
-      "present": "presente",
-      "absent": "ausente",
-      "white": "blanco",
-      "yellow": "amarillo",
-      "red": "rojo",
-      "purple": "morado",
-      "green": "verde",
-      "brown": "marrón",
-      "black": "negro",
-      "cream": "crema",
-      "oval": "ovalado",
-      "elliptic": "elíptico",
-      "round": "redondo",
-      "amaranthiform": "amarantiforme",
-      "glomerulate": "glomerulada",
-      "sweet": "dulce",
-      "bitter": "amarga",
-      "valley quinoa": "quinua de valle",
-      "mild": "leve",
-      "moderate": "moderado",
-      "severe": "severo",
-      "green yellow": "verde amarillo",
-      "light green": "verde claro",
-      "dark green": "verde oscuro",
-      "light red": "rojo claro",
-      "dark red": "rojo oscuro"
-    };
-
-    /* ===================================== */
-    /* UTILIDADES DE FORMATO */
-    /* ===================================== */
 
     function capitalizar(texto) {
       if (!texto) return "";
       return texto.charAt(0).toUpperCase() + texto.slice(1);
     }
 
-    /* ===================================== */
-    /* TRADUCCIÓN AUTOMÁTICA INGLÉS -> ESPAÑOL */
-    /* ===================================== */
+    function aNumero(valor) {
+      if (valor === null || valor === undefined || String(valor).trim() === "") return null;
+      const n = typeof valor === "number" ? valor : Number(String(valor).replace(",", "."));
+      return Number.isFinite(n) ? n : null;
+    }
 
-    // Caché: si un mismo valor (ej. "purple") ya se tradujo una vez,
-    // no se vuelve a pedir por internet.
-    // Se guarda la PROMESA (no el resultado), así varias fichas que piden
-    // la misma palabra al mismo tiempo comparten una sola petición.
-    // Además se persiste en localStorage para que las siguientes visitas
-    // no tengan que volver a traducir nada.
-    const CLAVE_STORAGE_TRAD = "cacheTraduccionesQuinua_v1";
+    function formatearNumero(valor, dec) {
+      const n = aNumero(valor);
+      if (n === null) return null;
+      return n.toFixed(dec);
+    }
+
+    function valorOGuion(valor) {
+      return valor === null || valor === undefined || String(valor).trim() === ""
+        ? `<span class="sin-dato">${SIN_DATO}</span>`
+        : escapeHtml(valor);
+    }
+
+    /* =========================================================
+       DICCIONARIO TÉCNICO AGRÍCOLA (inglés -> español)
+       Cubre todos los valores del sheet, así no hace falta
+       pedir traducciones por internet.
+       ========================================================= */
+    const diccionarioAgricola = {
+      // Zonas agroecológicas y país
+      "valley quinoa": "Quinua de valle",
+      "altiplano quinoa": "Quinua del altiplano",
+      "peru": "Perú",
+      // Colores
+      "purple": "morado",
+      "green": "verde",
+      "red": "rojo",
+      "yellow": "amarillo",
+      "orange": "anaranjado",
+      "pink": "rosado",
+      "white": "blanco",
+      "black": "negro",
+      "grey": "gris",
+      "gray": "gris",
+      "cream": "crema",
+      "brown": "marrón",
+      "marron": "marrón",
+      "transparent": "transparente",
+      "reddish brown": "marrón rojizo",
+      "light brown": "marrón claro",
+      "dark brown": "marrón oscuro",
+      "brown oscuro": "marrón oscuro",
+      "red and pink": "rojo y rosado",
+      "red and yellow": "rojo y amarillo",
+      "mixtura (purple and red)": "mixtura (morado y rojo)",
+      "green yellow": "verde amarillo",
+      "light green": "verde claro",
+      "dark green": "verde oscuro",
+      "light red": "rojo claro",
+      "dark red": "rojo oscuro",
+      // Forma y densidad de panoja
+      "glomerulate": "glomerulada",
+      "intermediate": "intermedia",
+      "amarantiform": "amarantiforme",
+      "amaranthiform": "amarantiforme",
+      "loose": "laxa",
+      "compact": "compacta",
+      // Hábito de crecimiento
+      "simple": "simple",
+      "branched up to the second third": "ramificado hasta el segundo tercio",
+      "branched up to the lower third": "ramificado hasta el tercio inferior",
+      "branched up to the middle third": "ramificado hasta el tercio medio",
+      "branched with an undefined main panicle": "ramificado sin panoja principal definida",
+      "erect": "erecto",
+      "semi-erect": "semierecto",
+      "prostrate": "postrado",
+      // Dehiscencia, acame, presencia
+      "light": "leve",
+      "regular": "regular",
+      "mild": "leve",
+      "moderate": "moderado",
+      "severe": "severo",
+      "yes": "sí",
+      "no": "no",
+      "present": "presente",
+      "absent": "ausente",
+      // Forma del grano
+      "cylindrical": "cilíndrico",
+      "lenticular": "lenticular",
+      "ellipsoidal": "elipsoidal",
+      "elliptic": "elíptico",
+      "oval": "ovalado",
+      "round": "redondo",
+      // Sabor
+      "sweet": "dulce",
+      "bitter": "amarga"
+    };
+
+    // Valores del sheet que no son un dato válido.
+    const VALORES_INVALIDOS = new Set(["-", "f", "na", "n/a", "nd"]);
+
+    /* Colores para las muestras de color de los descriptores cualitativos */
+    const COLORES_MUESTRA = {
+      "morado": "#6d2e83",
+      "verde": "#4d9a3e",
+      "verde claro": "#8cc56b",
+      "verde oscuro": "#2f6b2a",
+      "verde amarillo": "#b5c93a",
+      "rojo": "#c0392b",
+      "rojo claro": "#e0675a",
+      "rojo oscuro": "#8e1f16",
+      "amarillo": "#ecc531",
+      "anaranjado": "#e67e22",
+      "rosado": "#e88fb4",
+      "blanco": "#ffffff",
+      "negro": "#1d1d1d",
+      "gris": "#9a9a9a",
+      "crema": "#efdfb8",
+      "marrón": "#7b4a2a",
+      "marrón rojizo": "#8f3b26",
+      "marrón claro": "#a98058",
+      "marrón oscuro": "#47291a",
+      "transparente": "transparent"
+    };
+
+    function coloresDeTexto(texto) {
+      const partes = String(texto || "")
+        .toLowerCase()
+        .replace(/mixtura|\(|\)/g, " ")
+        .split(/\s+y\s+|,|\//)
+        .map(p => p.trim().replace(/\s+/g, " "))
+        .filter(Boolean);
+      return partes.map(p => COLORES_MUESTRA[p]).filter(c => c !== undefined);
+    }
+
+    function renderMuestraColor(texto) {
+      const colores = coloresDeTexto(texto);
+      if (!colores.length) return "";
+      let fondo;
+      if (colores.length === 1) {
+        fondo = colores[0];
+      } else {
+        const paso = 100 / colores.length;
+        fondo = "linear-gradient(135deg, " +
+          colores.map((c, i) => `${c} ${i * paso}% ${(i + 1) * paso}%`).join(", ") + ")";
+      }
+      const claseExtra = colores.includes("transparent") ? " muestra-transparente" : "";
+      return `<span class="muestra-color${claseExtra}" style="background:${fondo}" aria-hidden="true"></span>`;
+    }
+
+    /* =========================================================
+       TRADUCCIÓN (solo para valores que no estén en el diccionario)
+       ========================================================= */
+    const CLAVE_STORAGE_TRAD = "cacheTraduccionesQuinua_v2";
     const cacheTraducciones = new Map();
     let cacheGuardado = {};
     try {
@@ -253,7 +390,6 @@
         guardarTraduccion(clave, resultado);
         return resultado;
       } catch (e) {
-        // No se guarda en caché permanente: se reintentará en la próxima visita.
         return limpio;
       } finally {
         clearTimeout(timeout);
@@ -262,22 +398,16 @@
 
     async function traducirTexto(texto) {
       if (texto === null || texto === undefined) return "";
-
-      const limpio = String(texto).trim();
+      const limpio = String(texto).trim().replace(/\s+/g, " ");
       if (!limpio) return "";
 
       const clave = limpio.toLowerCase();
-
-      if (diccionarioAgricola[clave]) {
-        return diccionarioAgricola[clave];
-      }
+      if (VALORES_INVALIDOS.has(clave)) return "";
+      if (diccionarioAgricola[clave]) return diccionarioAgricola[clave];
 
       const pareceNumeroOMedida = /^[\d\s.,\-/%]+([a-zA-Z.°]+)?$/;
       const pareceCodigo = /^[A-Z0-9_-]+$/;
-
-      if (pareceNumeroOMedida.test(limpio) || pareceCodigo.test(limpio)) {
-        return limpio;
-      }
+      if (pareceNumeroOMedida.test(limpio) || pareceCodigo.test(limpio)) return limpio;
 
       if (!cacheTraducciones.has(clave)) {
         cacheTraducciones.set(clave, pedirTraduccion(limpio, clave));
@@ -286,202 +416,581 @@
     }
 
     async function traducirSiTexto(valor) {
-      const traducido = await traducirTexto(valor);
-      return capitalizar(traducido);
+      return capitalizar(await traducirTexto(valor));
     }
 
-    async function createFicha(item, numeroPagina) {
-      const codigo = getField(item, "UNTRM code", "UNTRM CODE", "CODE");
-      const idFicha = crearIdFicha(codigo);
-
-      const image1 = getField(item, "image_panoja", "IMAGE_PANOJA");
-      const image2 = getField(item, "image_seed", "IMAGE_SEED");
-      const image3 = getField(item, "image_3", "IMAGE_3");
-      const image4 = getField(item, "image_4", "IMAGE_4");
-
-      // Todas las traducciones de la ficha se piden a la vez.
-      const [tzona, tPCF, tMSC, tPSH, tPDEN, tPCM, tGH, tDD, tLOD, tSCC, tGS, tEPI] = await Promise.all([
-        traducirSiTexto(getField(item, "AGROECOLOGICAL ZONES", "agroecological zones")),
-        traducirSiTexto(getField(item, "PCF")),
-        traducirSiTexto(getField(item, "MSC")),
-        traducirSiTexto(getField(item, "PSH")),
-        traducirSiTexto(getField(item, "PDEN", "PDE")),
-        traducirSiTexto(getField(item, "PCM")),
-        traducirSiTexto(getField(item, "GH")),
-        traducirSiTexto(getField(item, "DD")),
-        traducirSiTexto(getField(item, "LOD")),
-        traducirSiTexto(getField(item, "SCC")),
-        traducirSiTexto(getField(item, "GS")),
-        traducirSiTexto(getField(item, "EPI"))
-      ]);
-
-      const tablaColeccion = [
-        renderDescriptor("Nombre Científico", getField(item, "Nombre Científico") || "<em>Chenopodium quinoa</em> Willd."),
-        renderDescriptor("Nombre Común", getField(item, "Nombre Común") || "Quinua"),
-        renderDescriptor("Código UNTRM", codigo || "SIN CÓDIGO"),
-        renderDescriptor(
-          "Zona agroecológica",
-          tzona || "Quinua de valle"
-        ),
-        renderDescriptor("Departamento", getField(item, "DEPARTAMENTO") || "Amazonas"),
-        renderDescriptor("Provincia", getField(item, "PROVINCIA") || "Luya"),
-        renderDescriptor("Distrito", getField(item, "DISTRITO") || "Lonya Chico"),
-        renderDescriptor("Localidad", getField(item, "LOCALIDAD") || "EE. Lonya Chico"),
-        renderDescriptor("Altitud", getField(item, "ALTITUD") || "2300 m.s.n.m.")
-      ].join("");
-
-      const tablaCuantitativos = [
-        renderDescriptor("Número de días a 50% de floración", getField(item, "DF")),
-        renderDescriptor("Contenido de clorofila al 50% de floración", getField(item, "SPAD")),
-        renderDescriptor("Longitud de panoja (cm)", getField(item, "PL")),
-        renderDescriptor("Diámetro de panoja (cm)", getField(item, "PD")),
-        renderDescriptor("Número de días a 50% de madurez fisiológica", getField(item, "PM")),
-        renderDescriptor("Altura de planta (cm)", getField(item, "PH")),
-        renderDescriptor("Diámetro de tallo (mm)", getField(item, "SD")),
-        renderDescriptor("Peso de 1000 semillas (g)", getField(item, "TSW")),
-        renderDescriptor("Peso de 10 panojas (g)", getField(item, "PB")),
-        renderDescriptor("Peso de semilla de 10 plantas (g)", getField(item, "SW")),
-        renderDescriptor("Índice de cosecha (%)", getField(item, "HI")),
-         renderDescriptor("Severidad de mildiu (%)", getField(item, "IPER"))
-      ].join("");
-
-      const tablaCualitativos = [
-        renderDescriptor(
-          "Color de panoja al 50% de floración",
-          tPCF
-        ),
-        renderDescriptor(
-          "Color del tallo principal",
-          tMSC
-        ),
-        renderDescriptor(
-          "Forma de panoja",
-          tPSH
-        ),
-        renderDescriptor(
-          "Densidad de panoja",
-          tPDEN
-        ),
-        renderDescriptor(
-          "Color de panoja al 50% de madurez fisiológica",
-          tPCM
-        ),
-        renderDescriptor(
-          "Hábito de crecimiento",
-          tGH
-        ),
-        renderDescriptor(
-          "Grado de dehiscencia",
-          tDD
-        ),
-        renderDescriptor(
-          "Acame",
-          tLOD
-        ),
-        renderDescriptor(
-          "Color de episperma",
-          tSCC
-        ),
-        renderDescriptor(
-          "Forma del grano",
-          tGS
-        ),
-        renderDescriptor(
-          "Presencia de <i>Epicauta</i> sp.",
-          tEPI
-        )
-      ].join("");
-
-      return `
-        <section id="${idFicha}" class="pagina ficha-quinua ficha-organizada" data-codigo="${escapeHtml(codigo || "SIN CÓDIGO")}">
-          <div class="ficha-wrap">
-            <div class="marca-superior"></div>
-
-            <div class="ficha-topbar">
-              <div class="topbar-texto">Banco de Germoplasma de la UNTRM</div>
-            </div>
-
-            <div class="codigo-principal">${escapeHtml(codigo || "SIN CÓDIGO")}</div>
-
-            <div class="ficha-grid">
-              <!-- IZQUIERDA -->
-              <div class="columna col-izq">
-                <div class="cuadro cuadro-coleccion">
-                  <div class="cuadro-titulo">DATOS DE COLECCIÓN</div>
-                  <div class="cuadro-contenido">
-                    <table class="tabla-descriptores">
-                      <tbody>${tablaColeccion}</tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <div class="bloque-imagen-vertical">
-                  ${renderImageBox(image1, "Imagen 1")}
-                </div>
-              </div>
-
-              <!-- CENTRO -->
-              <div class="columna col-centro">
-                <div class="fila-superior-imagenes">
-                  <div class="imagen-top">${renderImageBox(image2, "Imagen 2")}</div>
-                  <div class="imagen-top">${renderImageBox(image3, "Imagen 3")}</div>
-                </div>
-
-                <div class="cuadro cuadro-cuantitativos">
-                  <div class="cuadro-titulo">DESCRIPTORES CUANTITATIVOS</div>
-                  <div class="cuadro-contenido">
-                    <table class="tabla-descriptores">
-                      <tbody>${tablaCuantitativos}</tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-
-              <!-- DERECHA -->
-              <div class="columna col-der">
-                <div class="cuadro cuadro-cualitativos">
-                  <div class="cuadro-titulo">DESCRIPTORES CUALITATIVOS</div>
-                  <div class="cuadro-contenido">
-                    <table class="tabla-descriptores">
-                      <tbody>${tablaCualitativos}</tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <div class="bloque-imagen-horizontal">
-                  ${renderImageBox(image4, "Imagen 4")}
-                </div>
-              </div>
-            </div>
-
-            <div class="ficha-footer">
-              <div class="footer-left">Catálogo de quinua del Banco de Germoplasma de la UNTRM</div>
-              <div class="footer-page">${numeroPagina}</div>
-            </div>
-          </div>
-        </section>
-      `;
-    }
-
+    /* =========================================================
+       PREPARACIÓN DE DATOS
+       ========================================================= */
     async function cargarDatos() {
       const response = await fetch(SHEET_URL);
       const raw = await response.text();
-      const json = JSON.parse(raw.substring(47).slice(0, -2));
+      const json = JSON.parse(raw.substring(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
 
       const cols = json.table.cols || [];
       const rows = json.table.rows || [];
-
       const headers = cols.map(getHeaderName);
       return rows.map(row => rowToObject(headers, row));
     }
 
+    /* Convierte una fila del sheet en un objeto limpio y en español. */
+    async function prepararAccesion(item) {
+      const codigo = String(getField(item, "UNTRM code", "UNTRM CODE", "CODE") || "").trim();
+
+      const cuali = await Promise.all(
+        DESCRIPTORES_CUALITATIVOS.map(d => traducirSiTexto(getField(item, d.cod, ...(d.alt || []))))
+      );
+
+      const altitud = aNumero(getField(item, "altitude (m.a.s.l.)", "altitude", "ALTITUD"));
+      const anio = aNumero(getField(item, "collection date", "AÑO"));
+
+      return {
+        codigo: codigo || "SIN CÓDIGO",
+        id: crearIdFicha(codigo),
+        codigoOriginal: String(getField(item, "ORIGINAL code") || "").trim(),
+        zona: await traducirSiTexto(getField(item, "agroecological zones", "AGROECOLOGICAL ZONES")),
+        pais: await traducirSiTexto(getField(item, "country", "PAIS")),
+        departamento: String(getField(item, "department", "DEPARTAMENTO") || "").trim(),
+        provincia: String(getField(item, "province", "PROVINCIA") || "").trim(),
+        distrito: String(getField(item, "district", "DISTRITO") || "").trim(),
+        localidad: String(getField(item, "locality", "LOCALIDAD") || "").trim(),
+        altitud,
+        anio: anio ? Math.round(anio) : null,
+        cuantitativos: DESCRIPTORES_CUANTITATIVOS.map(d => aNumero(getField(item, d.cod, ...(d.alt || [])))),
+        cualitativos: cuali,
+        imagenes: [
+          { src: getField(item, "image_panoja"), texto: "Panoja", ajuste: "contener" },
+          { src: getField(item, "image_seed"), texto: "Semilla", ajuste: "contener" },
+          { src: getField(item, "image_3"), texto: "Planta en campo", ajuste: "cubrir" },
+          { src: getField(item, "image_4"), texto: "Parcela", ajuste: "cubrir" }
+        ]
+      };
+    }
+
+    /* Mínimo, máximo y promedio de cada descriptor cuantitativo en la colección. */
+    function calcularEstadisticas(accesiones) {
+      return DESCRIPTORES_CUANTITATIVOS.map((d, i) => {
+        const valores = accesiones.map(a => a.cuantitativos[i]).filter(v => v !== null);
+        if (!valores.length) return null;
+        const min = Math.min(...valores);
+        const max = Math.max(...valores);
+        const media = valores.reduce((s, v) => s + v, 0) / valores.length;
+        return { min, max, media, n: valores.length };
+      });
+    }
+
+    function contarValores(lista) {
+      const conteo = new Map();
+      lista.filter(Boolean).forEach(v => conteo.set(v, (conteo.get(v) || 0) + 1));
+      return [...conteo.entries()].sort((a, b) => b[1] - a[1]);
+    }
+
+    /* =========================================================
+       PIEZAS DE LA FICHA
+       ========================================================= */
+    function renderImageBox(img) {
+      const src = img.src ? String(img.src).trim() : "";
+      const contenido = src
+        ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(img.texto)}" loading="lazy"
+             onerror="this.outerHTML='<div class=&quot;foto-vacia&quot;><span>Sin imagen</span></div>'" />`
+        : `<div class="foto-vacia"><span>Sin imagen</span></div>`;
+      return `
+        <figure class="foto foto-${img.ajuste}">
+          ${contenido}
+          <figcaption>${escapeHtml(img.texto)}</figcaption>
+        </figure>`;
+    }
+
+    function renderBarra(valor, est) {
+      if (valor === null || !est || est.max === est.min) return `<div class="barra barra-vacia"></div>`;
+      const pos = ((valor - est.min) / (est.max - est.min)) * 100;
+      const media = ((est.media - est.min) / (est.max - est.min)) * 100;
+      return `
+        <div class="barra" title="Mín. ${est.min} · Prom. ${est.media.toFixed(2)} · Máx. ${est.max}">
+          <span class="barra-relleno" style="width:${Math.max(pos, 2).toFixed(1)}%"></span>
+          <span class="barra-media" style="left:${media.toFixed(1)}%"></span>
+        </div>`;
+    }
+
+    function generarQR(texto) {
+      if (typeof qrcode !== "function") return "";
+      try {
+        const qr = qrcode(0, "M");
+        qr.addData(texto);
+        qr.make();
+        return qr.createSvgTag({ cellSize: 2, margin: 0, scalable: true });
+      } catch (e) {
+        return "";
+      }
+    }
+
+    function renderPiePagina(numero) {
+      return `
+        <div class="pie-pagina">
+          <div class="pie-texto">${NOMBRE_CATALOGO}</div>
+          <div class="footer-page">${numero}</div>
+        </div>`;
+    }
+
+    function createFicha(a, numeroPagina, estadisticas) {
+      const lugar = [a.departamento, a.provincia].filter(Boolean).join(", ");
+
+      const filasPasaporte = [
+        ["Nombre científico", "<em>Chenopodium quinoa</em> Willd.", true],
+        ["Nombre común", "Quinua"],
+        ["Código UNTRM", a.codigo],
+        ["Código original", a.codigoOriginal],
+        ["Zona agroecológica", a.zona],
+        ["País", a.pais],
+        ["Departamento", a.departamento],
+        ["Provincia", a.provincia],
+        ["Distrito", a.distrito],
+        ["Localidad", a.localidad],
+        ["Altitud", a.altitud !== null ? `${Math.round(a.altitud)} m s. n. m.` : ""],
+        ["Año de colecta", a.anio]
+      ].map(([etq, val, html]) => `
+        <tr>
+          <th scope="row">${etq}</th>
+          <td>${html ? val : valorOGuion(val)}</td>
+        </tr>`).join("");
+
+      const filasCuanti = DESCRIPTORES_CUANTITATIVOS.map((d, i) => {
+        const v = a.cuantitativos[i];
+        const texto = formatearNumero(v, d.dec);
+        return `
+          <tr>
+            <th scope="row">${d.nombre} <span class="unidad">(${d.unidad})</span></th>
+            <td class="num">${texto !== null ? texto : `<span class="sin-dato">${SIN_DATO}</span>`}</td>
+            <td class="col-barra">${renderBarra(v, estadisticas[i])}</td>
+          </tr>`;
+      }).join("");
+
+      const filasCuali = DESCRIPTORES_CUALITATIVOS.map((d, i) => {
+        const v = a.cualitativos[i];
+        const muestra = d.color && v ? renderMuestraColor(v) : "";
+        return `
+          <tr>
+            <th scope="row">${d.nombre}</th>
+            <td>${v ? `<span class="valor-cuali">${muestra}${escapeHtml(v)}</span>` : `<span class="sin-dato">${SIN_DATO}</span>`}</td>
+          </tr>`;
+      }).join("");
+
+      const urlFicha = URL_PUBLICA + "#" + a.id;
+      const qr = generarQR(urlFicha);
+
+      return `
+        <section id="${a.id}" class="pagina ficha" data-codigo="${escapeHtml(a.codigo)}">
+          <div class="ficha-wrap">
+            <div class="marca-superior"></div>
+
+            <header class="ficha-cabecera">
+              <div class="ficha-titulos">
+                <p class="ficha-sobretitulo">Banco de Germoplasma de la UNTRM · CEIGRAS</p>
+                <h2 class="ficha-codigo">${escapeHtml(a.codigo)}</h2>
+                <div class="ficha-etiquetas">
+                  ${a.zona ? `<span class="etiqueta etiqueta-zona">${escapeHtml(a.zona)}</span>` : ""}
+                  ${lugar ? `<span class="etiqueta">${escapeHtml(lugar)}</span>` : ""}
+                  ${a.altitud !== null ? `<span class="etiqueta">${Math.round(a.altitud)} m s. n. m.</span>` : ""}
+                  ${a.codigoOriginal ? `<span class="etiqueta etiqueta-suave">Cód. original: ${escapeHtml(a.codigoOriginal)}</span>` : ""}
+                </div>
+              </div>
+              ${qr ? `
+              <a class="ficha-qr" href="${escapeHtml(urlFicha)}" title="Ficha en línea">
+                <span class="qr-img">${qr}</span>
+                <span class="qr-texto">Ficha<br>en línea</span>
+              </a>` : ""}
+            </header>
+
+            <div class="ficha-grid">
+              <div class="columna col-izq">
+                <div class="cuadro">
+                  <div class="cuadro-titulo">Datos de pasaporte</div>
+                  <table class="tabla tabla-pasaporte"><tbody>${filasPasaporte}</tbody></table>
+                </div>
+                ${renderImageBox(a.imagenes[0])}
+              </div>
+
+              <div class="columna col-centro">
+                <div class="fila-fotos">
+                  ${renderImageBox(a.imagenes[1])}
+                  ${renderImageBox(a.imagenes[2])}
+                </div>
+                <div class="cuadro cuadro-cuanti">
+                  <div class="cuadro-titulo">Descriptores cuantitativos</div>
+                  <table class="tabla tabla-cuanti"><tbody>${filasCuanti}</tbody></table>
+                  <div class="leyenda-barra">
+                    <span class="leyenda-item"><span class="mini-barra"></span>Posición en la colección (mín. – máx.)</span>
+                    <span class="leyenda-item"><span class="mini-media"></span>Promedio de la colección</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="columna col-der">
+                <div class="cuadro">
+                  <div class="cuadro-titulo">Descriptores cualitativos</div>
+                  <table class="tabla tabla-cuali"><tbody>${filasCuali}</tbody></table>
+                </div>
+                ${renderImageBox(a.imagenes[3])}
+              </div>
+            </div>
+
+            ${renderPiePagina(numeroPagina)}
+          </div>
+        </section>`;
+    }
+
+    /* =========================================================
+       PÁGINAS INTRODUCTORIAS Y DE CIERRE
+       ========================================================= */
+    function crearPresentacion(accesiones, numero) {
+      const n = accesiones.length;
+      const deps = contarValores(accesiones.map(a => a.departamento));
+      const zonas = contarValores(accesiones.map(a => a.zona));
+      const alts = accesiones.map(a => a.altitud).filter(v => v !== null);
+      const anios = accesiones.map(a => a.anio).filter(v => v !== null);
+
+      const listaDeps = deps.map(([d]) => d);
+      const textoDeps = listaDeps.length > 1
+        ? listaDeps.slice(0, -1).join(", ") + " y " + listaDeps[listaDeps.length - 1]
+        : listaDeps.join("");
+
+      const tarjetas = [
+        [n, "accesiones caracterizadas"],
+        [deps.length, deps.length === 1 ? "departamento de procedencia" : "departamentos de procedencia"],
+        [alts.length ? `${Math.min(...alts)}–${Math.max(...alts)}` : SIN_DATO, "m s. n. m. de altitud"],
+        [DESCRIPTORES_CUANTITATIVOS.length + DESCRIPTORES_CUALITATIVOS.length, "descriptores por accesión"]
+      ].map(([v, t]) => `
+        <div class="tarjeta-dato">
+          <div class="tarjeta-valor">${v}</div>
+          <div class="tarjeta-texto">${t}</div>
+        </div>`).join("");
+
+      const filasZonas = zonas.map(([z, c]) => `
+        <div class="dist-fila">
+          <span class="dist-nombre">${escapeHtml(z)}</span>
+          <span class="dist-barra"><span style="width:${(c / n * 100).toFixed(1)}%"></span></span>
+          <span class="dist-valor">${c}</span>
+        </div>`).join("");
+
+      const filasDeps = deps.map(([d, c]) => `
+        <div class="dist-fila">
+          <span class="dist-nombre">${escapeHtml(d)}</span>
+          <span class="dist-barra"><span style="width:${(c / n * 100).toFixed(1)}%"></span></span>
+          <span class="dist-valor">${c}</span>
+        </div>`).join("");
+
+      return `
+        <section class="pagina pagina-texto presentacion" id="presentacion">
+          <div class="marca-superior"></div>
+          <div class="presentacion-grid">
+            <div class="presentacion-foto">
+              <img src="img/quinua2.jpeg" alt="Panojas de quinua" />
+              <div class="presentacion-foto-capa"></div>
+              <div class="presentacion-foto-texto">
+                <span>Banco de Germoplasma</span>
+                <strong>UNTRM · CEIGRAS</strong>
+              </div>
+            </div>
+            <div class="presentacion-cuerpo">
+              <p class="seccion-sobretitulo">Introducción</p>
+              <h2 class="seccion-titulo">Presentación</h2>
+              <p>
+                Este catálogo documenta <strong>${n} accesiones de quinua</strong>
+                (<em>Chenopodium quinoa</em> Willd.) conservadas en el Banco de Germoplasma de la
+                Universidad Nacional Toribio Rodríguez de Mendoza de Amazonas (UNTRM), a cargo del
+                Centro de Investigación en Granos y Semillas (CEIGRAS).
+              </p>
+              <p>
+                Las accesiones proceden de ${escapeHtml(textoDeps)}${anios.length ? `, y fueron colectadas entre ${Math.min(...anios)} y ${Math.max(...anios)}` : ""}.
+                Cada ficha reúne los datos de pasaporte, ${DESCRIPTORES_CUANTITATIVOS.length} descriptores
+                cuantitativos, ${DESCRIPTORES_CUALITATIVOS.length} descriptores cualitativos y el registro
+                fotográfico de la panoja, la semilla y la planta en campo.
+              </p>
+              <p>
+                El catálogo pone a disposición de investigadores, mejoradores y agricultores información
+                ordenada sobre la diversidad de la colección, como base para su conservación y uso.
+              </p>
+
+              <div class="tarjetas-datos">${tarjetas}</div>
+
+              <div class="distribuciones">
+                <div class="distribucion">
+                  <h3>Zona agroecológica</h3>
+                  ${filasZonas}
+                </div>
+                <div class="distribucion">
+                  <h3>Departamento de procedencia</h3>
+                  ${filasDeps}
+                </div>
+              </div>
+            </div>
+          </div>
+          ${renderPiePagina(numero)}
+        </section>`;
+    }
+
+    function crearPaginaDescriptores(accesiones, estadisticas, numero) {
+      const filasCuanti = DESCRIPTORES_CUANTITATIVOS.map((d, i) => {
+        const e = estadisticas[i];
+        const rango = e ? `${e.min.toFixed(d.dec)} – ${e.max.toFixed(d.dec)}` : SIN_DATO;
+        const media = e ? e.media.toFixed(d.dec) : SIN_DATO;
+        return `
+          <tr>
+            <td class="cod">${d.cod}</td>
+            <td>${d.nombre}</td>
+            <td class="centro">${d.unidad}</td>
+            <td class="centro">${rango}</td>
+            <td class="centro">${media}</td>
+          </tr>`;
+      }).join("");
+
+      const filasCuali = DESCRIPTORES_CUALITATIVOS.map((d, i) => {
+        const estados = contarValores(accesiones.map(a => a.cualitativos[i]))
+          .map(([v]) => (d.color ? renderMuestraColor(v) : "") + escapeHtml(v));
+        return `
+          <tr>
+            <td class="cod">${d.cod}</td>
+            <td>${d.nombre}</td>
+            <td class="estados">${estados.map(e => `<span class="estado">${e}</span>`).join("")}</td>
+          </tr>`;
+      }).join("");
+
+      return `
+        <section class="pagina pagina-texto descriptores" id="descriptores">
+          <div class="marca-superior"></div>
+          <div class="pagina-texto-wrap">
+            <p class="seccion-sobretitulo">Guía de lectura</p>
+            <h2 class="seccion-titulo">Descriptores evaluados</h2>
+            <p class="seccion-intro">
+              Valores observados en las ${accesiones.length} accesiones del catálogo. En cada ficha, la barra
+              junto a cada dato cuantitativo indica su posición dentro del rango de la colección y la marca
+              vertical señala el promedio.
+            </p>
+
+            <div class="descriptores-grid">
+              <div class="cuadro">
+                <div class="cuadro-titulo">Descriptores cuantitativos</div>
+                <table class="tabla tabla-glosario">
+                  <thead><tr><th>Cód.</th><th>Descriptor</th><th>Unidad</th><th>Rango</th><th>Prom.</th></tr></thead>
+                  <tbody>${filasCuanti}</tbody>
+                </table>
+              </div>
+              <div class="cuadro cuadro-cualitativos-glosario">
+                <div class="cuadro-titulo">Descriptores cualitativos</div>
+                <table class="tabla tabla-glosario">
+                  <thead><tr><th>Cód.</th><th>Descriptor</th><th>Estados observados</th></tr></thead>
+                  <tbody>${filasCuali}</tbody>
+                </table>
+              </div>
+              <div class="guia-lectura">
+                <h3>Cómo leer una ficha</h3>
+                <div class="guia-items">
+                  <div class="guia-item">
+                    <div class="barra guia-barra"><span class="barra-relleno" style="width:62%"></span><span class="barra-media" style="left:45%"></span></div>
+                    <p><strong>Barra de posición.</strong> El relleno muestra dónde se ubica el valor entre el mínimo y el máximo de la colección; la marca vertical es el promedio.</p>
+                  </div>
+                  <div class="guia-item">
+                    <div class="guia-muestras">${renderMuestraColor("morado")}${renderMuestraColor("amarillo")}${renderMuestraColor("rojo y rosado")}</div>
+                    <p><strong>Muestras de color.</strong> Referencia visual del color registrado; los colores combinados se muestran divididos.</p>
+                  </div>
+                  <div class="guia-item">
+                    <div class="guia-qr">QR</div>
+                    <p><strong>Código QR.</strong> Abre la ficha de la accesión en la versión digital del catálogo.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          ${renderPiePagina(numero)}
+        </section>`;
+    }
+
+    const ENTRADAS_POR_PAGINA_INDICE = 72;
+
+    function crearPaginasIndice(accesiones, paginaPrimeraFicha, numeroInicial) {
+      const paginas = [];
+      for (let i = 0; i < accesiones.length; i += ENTRADAS_POR_PAGINA_INDICE) {
+        const bloque = accesiones.slice(i, i + ENTRADAS_POR_PAGINA_INDICE);
+        const items = bloque.map((a, j) => `
+          <a class="indice-item" href="#${a.id}">
+            <span class="ii-cod">${escapeHtml(a.codigo)}</span>
+            <span class="ii-info">${escapeHtml(a.departamento || SIN_DATO)}</span>
+            <span class="ii-puntos"></span>
+            <span class="ii-pag">${paginaPrimeraFicha + i + j}</span>
+          </a>`).join("");
+        const k = paginas.length;
+        paginas.push(`
+          <section class="pagina pagina-texto indice" id="${k === 0 ? "indice" : "indice-" + (k + 1)}">
+            <div class="marca-superior"></div>
+            <div class="pagina-texto-wrap">
+              <p class="seccion-sobretitulo">Accesiones</p>
+              <h2 class="seccion-titulo">Índice${k > 0 ? ` <span class="titulo-cont">(continuación)</span>` : ""}</h2>
+              <div class="indice-lista">${items}</div>
+            </div>
+            ${renderPiePagina(numeroInicial + k)}
+          </section>`);
+      }
+      return paginas;
+    }
+
+    /* Equipo, colaboradores y financiamiento del catálogo. */
+    const AUTORES = [
+      { nombre: "Victor-Hugo Baldera-Chapoñan", afil: [1], correspondencia: true },
+      { nombre: "Germán De la Cruz", afil: [4] },
+      { nombre: "Segundo Oliva-Cruz", afil: [1, 2, 3] },
+      { nombre: "Flavio Lozano-Isla", afil: [1, 2, 3], correspondencia: true }
+    ];
+
+    const AFILIACIONES = [
+      "Facultad de Ingeniería y Ciencias Agrarias, Universidad Nacional Toribio Rodríguez de Mendoza de Amazonas (UNTRM), Amazonas, Perú.",
+      "Centro de Investigación en Granos y Semillas (CEIGRAS), UNTRM, Amazonas, Perú.",
+      "Instituto de Investigación para el Desarrollo Sustentable de Ceja de Selva (INDES-CES), UNTRM, Amazonas, Perú.",
+      "Facultad de Ciencias Agrícolas, Universidad Nacional de San Cristóbal de Huamanga (UNSCH), Ayacucho, Perú."
+    ];
+
+    const AUTORIDADES = [
+      { nombre: "Dr. Jorge Luis Maicelo Quintana", cargo: "Rector de la Universidad Nacional Toribio Rodríguez de Mendoza de Amazonas" }
+    ];
+
+    const COLABORADORES = [
+      { nombre: "Ing. Wagner Meza Maicelo", rol: "Manejo del cultivo y toma de datos" },
+      { nombre: "M.Sc. Yeiner Huamán Huamán", rol: "Equipos de medición fisiológica y colaboración técnica" },
+      { nombre: "Edgar Orlando Campo Troyes", rol: "Estudiante colaborador" }
+    ];
+
+    const PROYECTO = {
+      cui: "2590588",
+      titulo: "Mejoramiento del Servicio de Promoción de la Ciencia, Tecnología e Innovación para el Centro de Investigación en Granos y Semillas de la UNTRM (CEIGRAS)"
+    };
+
+    const PUBLICACION_ASOCIADA =
+      "Agromorphological characterization of quinoa (<em>Chenopodium quinoa</em> Willd.) under Andean–Amazonian region of Peru";
+
+    function apellidoCita(nombreCompleto) {
+      // "Victor-Hugo Baldera-Chapoñan" -> "Baldera-Chapoñan, V.-H."
+      const partes = nombreCompleto.trim().split(/\s+/);
+      const iniciales = partes[0].split("-").map(p => p.charAt(0) + ".").join("-");
+      return `${partes.slice(1).join(" ")}, ${iniciales}`;
+    }
+
+    function crearPaginasCreditos(numero) {
+      const anio = new Date().getFullYear();
+
+      const autores = AUTORES.map(a => `
+        <div class="persona">
+          <span class="persona-nombre">${escapeHtml(a.nombre)}<sup>${a.afil.join(",")}${a.correspondencia ? "*" : ""}</sup></span>
+        </div>`).join("");
+
+      const afiliaciones = AFILIACIONES.map((t, i) => `
+        <li><sup>${i + 1}</sup>${escapeHtml(t)}</li>`).join("");
+
+      const autoridades = AUTORIDADES.map(p => `
+        <div class="persona">
+          <span class="persona-nombre">${escapeHtml(p.nombre)}</span>
+          <span class="persona-rol">${escapeHtml(p.cargo)}</span>
+        </div>`).join("");
+
+      const colaboradores = COLABORADORES.map(p => `
+        <div class="persona">
+          <span class="persona-nombre">${escapeHtml(p.nombre)}</span>
+          <span class="persona-rol">${escapeHtml(p.rol)}</span>
+        </div>`).join("");
+
+      const listaCita = AUTORES.map(a => apellidoCita(a.nombre));
+      const autoresCita = listaCita.slice(0, -1).join(", ") + ", & " + listaCita[listaCita.length - 1];
+
+      const paginaEquipo = `
+        <section class="pagina pagina-texto creditos" id="creditos">
+          <div class="marca-superior"></div>
+          <div class="pagina-texto-wrap">
+            <p class="seccion-sobretitulo">Equipo</p>
+            <h2 class="seccion-titulo">Créditos</h2>
+
+            <div class="creditos-grid">
+              <div class="creditos-bloque creditos-autores">
+                <h3>Autores</h3>
+                <div class="personas personas-dos">${autores}</div>
+                <ol class="afiliaciones">${afiliaciones}</ol>
+                <p class="nota-correspondencia">* Autores de correspondencia.</p>
+              </div>
+
+              <div class="creditos-columna">
+                <div class="creditos-bloque">
+                  <h3>Autoridades universitarias</h3>
+                  <div class="personas">${autoridades}</div>
+                </div>
+                <div class="creditos-bloque">
+                  <h3>Colaboradores</h3>
+                  <div class="personas">${colaboradores}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="creditos-logos">
+              <img src="img/untrm.png" alt="UNTRM" />
+              <img src="img/ceigras_logo.jpeg" alt="CEIGRAS" />
+            </div>
+          </div>
+          ${renderPiePagina(numero)}
+        </section>`;
+
+      const paginaFinanciamiento = `
+        <section class="pagina pagina-texto creditos" id="financiamiento">
+          <div class="marca-superior"></div>
+          <div class="pagina-texto-wrap">
+            <p class="seccion-sobretitulo">Apoyo institucional</p>
+            <h2 class="seccion-titulo">Financiamiento y agradecimientos</h2>
+
+            <div class="creditos-grid">
+              <div class="creditos-columna">
+                <div class="creditos-bloque creditos-destacado">
+                  <h3>Financiamiento</h3>
+                  <p class="proyecto-cui">Proyecto CUI N.° ${PROYECTO.cui}</p>
+                  <p class="proyecto-titulo">«${escapeHtml(PROYECTO.titulo)}»</p>
+                  <p>Con el apoyo técnico y financiero del proyecto y del Vicerrectorado de Investigación de la UNTRM.</p>
+                </div>
+                <div class="creditos-bloque">
+                  <h3>Agradecimientos</h3>
+                  <p>Al Instituto de Investigación para el Desarrollo Sustentable de Ceja de Selva (INDES-CES) de la UNTRM, por el apoyo institucional durante la ejecución del estudio.</p>
+                  <p>Al Ing. Wagner Meza Maicelo, por su apoyo en el manejo del cultivo y la toma de datos, y al M.Sc. Yeiner Huamán Huamán, por facilitar equipos de medición fisiológica y su colaboración técnica.</p>
+                </div>
+              </div>
+
+              <div class="creditos-columna">
+                <div class="creditos-bloque">
+                  <h3>Cómo citar este catálogo</h3>
+                  <p class="cita">
+                    ${escapeHtml(autoresCita)} (${anio}). <em>${NOMBRE_CATALOGO}</em>.
+                    Centro de Investigación en Granos y Semillas (CEIGRAS), Universidad Nacional Toribio
+                    Rodríguez de Mendoza de Amazonas. ${URL_PUBLICA}
+                  </p>
+                </div>
+                <div class="creditos-bloque">
+                  <h3>Publicación asociada</h3>
+                  <p class="cita">${escapeHtml(AUTORES.map(a => a.nombre).join(", "))}. ${PUBLICACION_ASOCIADA}.</p>
+                </div>
+                <div class="creditos-bloque">
+                  <h3>Versión digital</h3>
+                  <p>Consulte, busque y descargue el catálogo actualizado en:</p>
+                  <p class="creditos-url">${URL_PUBLICA}</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="creditos-logos">
+              <img src="img/untrm.png" alt="UNTRM" />
+              <img src="img/ceigras_logo.jpeg" alt="CEIGRAS" />
+            </div>
+          </div>
+          ${renderPiePagina(numero + 1)}
+        </section>`;
+
+      return [paginaEquipo, paginaFinanciamiento];
+    }
+
     /* =========================================================
        LIBRO / VISOR
-       - Muestra una sola página a la vez (como un libro real)
-       - La "segunda hoja" se mueve al final, después de las fichas
-       - Reproduce un sonido de "pasar página" en cada cambio
        ========================================================= */
-
     let paginasLibro = [];
     let indiceActual = 0;
     let audioCtx = null;
@@ -492,9 +1001,7 @@
         if (!AudioContextRef) return null;
         audioCtx = new AudioContextRef();
       }
-      if (audioCtx.state === "suspended") {
-        audioCtx.resume();
-      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
       return audioCtx;
     }
 
@@ -562,20 +1069,6 @@
       }
     }
 
-    function moverSegundaHojaAlFinal(numeroPaginaFinal) {
-      const libro = document.getElementById("libro");
-      const segunda = libro.querySelector(".segunda-hoja");
-      if (!segunda) return;
-
-      if (!segunda.querySelector(".pagina-cierre-numero")) {
-        const numero = document.createElement("div");
-        numero.className = "footer-page pagina-cierre-numero";
-        numero.textContent = numeroPaginaFinal;
-        segunda.appendChild(numero);
-      }
-
-      libro.appendChild(segunda);
-    }
 
     function crearControlesVisor() {
       if (document.querySelector(".controles-libro")) return;
@@ -584,7 +1077,7 @@
       controles.className = "controles-libro";
       controles.innerHTML = `
         <button type="button" class="btn-libro btn-anterior" aria-label="Página anterior">&#10094;</button>
-        <div class="contador-libro"></div>
+        <div class="contador-libro">Cargando…</div>
         <button type="button" class="btn-libro btn-siguiente" aria-label="Página siguiente">&#10095;</button>
       `;
       document.body.appendChild(controles);
@@ -599,6 +1092,12 @@
 
     function irPaginaSiguiente() {
       if (indiceActual < paginasLibro.length - 1) mostrarPagina(indiceActual + 1);
+    }
+
+    function irAId(id, conSonido = true) {
+      const idx = paginasLibro.findIndex(p => p.id === id);
+      if (idx >= 0) mostrarPagina(idx, conSonido);
+      return idx >= 0;
     }
 
     function mostrarPagina(indice, conSonido = true) {
@@ -618,18 +1117,22 @@
       paginaNueva.classList.add("pagina-activa", "pagina-entrando");
       indiceActual = indice;
 
-      if (conSonido && huboCambio) {
-        reproducirSonidoPagina();
-      }
+      if (conSonido && huboCambio) reproducirSonidoPagina();
 
       history.replaceState(null, "", "#" + encodeURIComponent(paginaNueva.id || ""));
+      document.querySelector(".libro-viewport").scrollTop = 0;
       actualizarContadorLibro();
       actualizarBotonesLibro();
     }
 
+    let cargandoFichas = true;
+
     function actualizarContadorLibro() {
       const contador = document.querySelector(".contador-libro");
-      if (contador) contador.textContent = `${indiceActual + 1} / ${paginasLibro.length}`;
+      if (!contador) return;
+      contador.textContent = cargandoFichas
+        ? "Cargando fichas…"
+        : `${indiceActual + 1} / ${paginasLibro.length}`;
     }
 
     function actualizarBotonesLibro() {
@@ -639,17 +1142,23 @@
       if (btnSiguiente) btnSiguiente.disabled = indiceActual === paginasLibro.length - 1;
     }
 
+    const consultaMovil = window.matchMedia("(max-width: 820px)");
+
     function ajustarEscalaLibro() {
       const libro = document.getElementById("libro");
+      if (consultaMovil.matches) {
+        libro.style.transform = "none";
+        return;
+      }
       const cmAPx = 37.7952755906;
       const anchoPagina = 29.7 * cmAPx;
       const altoPagina = 21.7 * cmAPx;
       const margenLateral = 40;
-      const margenControles = 110;
+      const margenVertical = 170; // barra superior + controles inferiores
 
       const escalaAncho = (window.innerWidth - margenLateral) / anchoPagina;
-      const escalaAlto = (window.innerHeight - margenControles) / altoPagina;
-      const escala = Math.min(escalaAncho, escalaAlto, 1);
+      const escalaAlto = (window.innerHeight - margenVertical) / altoPagina;
+      const escala = Math.min(escalaAncho, escalaAlto, 1.25);
 
       libro.style.transform = `scale(${escala})`;
     }
@@ -660,28 +1169,38 @@
 
       crearControlesVisor();
       ajustarEscalaLibro();
-
-      let indiceInicial = 0;
-      if (window.location.hash) {
-        const id = decodeURIComponent(window.location.hash.substring(1));
-        const idx = paginasLibro.findIndex(p => p.id === id);
-        if (idx >= 0) indiceInicial = idx;
-      }
-
-      mostrarPagina(indiceInicial, false);
+      if (!HASH_INICIAL || !irAId(HASH_INICIAL, false)) mostrarPagina(0, false);
 
       window.addEventListener("resize", ajustarEscalaLibro);
 
       window.addEventListener("hashchange", () => {
-        const id = decodeURIComponent(window.location.hash.substring(1));
-        const idx = paginasLibro.findIndex(p => p.id === id);
-        if (idx >= 0) mostrarPagina(idx);
+        irAId(decodeURIComponent(window.location.hash.substring(1)));
       });
 
       document.addEventListener("keydown", (e) => {
+        if (e.target.closest("input, textarea")) return;
         if (e.key === "ArrowRight") irPaginaSiguiente();
         if (e.key === "ArrowLeft") irPaginaAnterior();
+        if (e.key === "Home") mostrarPagina(0);
+        if (e.key === "End") mostrarPagina(paginasLibro.length - 1);
       });
+
+      // Deslizar con el dedo en celulares
+      let inicioX = null, inicioY = null;
+      const viewport = document.querySelector(".libro-viewport");
+      viewport.addEventListener("touchstart", (e) => {
+        inicioX = e.touches[0].clientX;
+        inicioY = e.touches[0].clientY;
+      }, { passive: true });
+      viewport.addEventListener("touchend", (e) => {
+        if (inicioX === null) return;
+        const dx = e.changedTouches[0].clientX - inicioX;
+        const dy = e.changedTouches[0].clientY - inicioY;
+        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+          dx < 0 ? irPaginaSiguiente() : irPaginaAnterior();
+        }
+        inicioX = inicioY = null;
+      }, { passive: true });
     }
 
     function actualizarListaPaginas() {
@@ -696,41 +1215,140 @@
       actualizarBotonesLibro();
     }
 
+    /* =========================================================
+       BUSCADOR, AVISOS Y PDF
+       ========================================================= */
+    let accesionesCatalogo = [];
+    let timerAviso = null;
+
+    function mostrarAviso(texto, duracion = 2600) {
+      const aviso = document.getElementById("aviso");
+      aviso.textContent = texto;
+      aviso.classList.add("visible");
+      clearTimeout(timerAviso);
+      if (duracion) timerAviso = setTimeout(() => aviso.classList.remove("visible"), duracion);
+    }
+
+    function ocultarAviso() {
+      document.getElementById("aviso").classList.remove("visible");
+    }
+
+    function buscarAccesion(texto) {
+      const q = String(texto || "").trim().toLowerCase().replace(/\s+/g, "");
+      if (!q) return null;
+      const norm = s => String(s || "").toLowerCase().replace(/\s+/g, "");
+      return accesionesCatalogo.find(a => norm(a.codigo) === q || norm(a.codigoOriginal) === q)
+        || accesionesCatalogo.find(a => norm(a.codigo).endsWith(q))
+        || accesionesCatalogo.find(a => norm(a.codigo).includes(q) || norm(a.codigoOriginal).includes(q))
+        || null;
+    }
+
+    function inicializarHerramientas() {
+      document.getElementById("btn-inicio").addEventListener("click", () => mostrarPagina(0));
+      document.getElementById("btn-indice").addEventListener("click", () => {
+        if (!irAId("indice")) mostrarAviso("El índice aparecerá cuando terminen de cargar las fichas.");
+      });
+
+      const input = document.getElementById("buscar-input");
+      document.getElementById("buscador").addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (cargandoFichas) { mostrarAviso("Espera un momento, las fichas se están cargando."); return; }
+        const a = buscarAccesion(input.value);
+        if (a) {
+          irAId(a.id);
+          input.blur();
+        } else {
+          mostrarAviso(`No se encontró la accesión «${input.value}».`);
+        }
+      });
+      // Al elegir una opción de la lista, ir directo
+      input.addEventListener("change", () => {
+        const a = accesionesCatalogo.find(x => x.codigo === input.value);
+        if (a) { irAId(a.id); input.blur(); }
+      });
+
+      document.getElementById("btn-pdf").addEventListener("click", prepararEImprimir);
+      window.addEventListener("beforeprint", () => {
+        document.querySelectorAll("img[loading='lazy']").forEach(img => { img.loading = "eager"; });
+      });
+    }
+
+    async function prepararEImprimir() {
+      if (cargandoFichas) { mostrarAviso("Espera a que terminen de cargar las fichas."); return; }
+
+      const imagenes = Array.from(document.querySelectorAll("#libro img"));
+      imagenes.forEach(img => { img.loading = "eager"; });
+
+      const pendientes = imagenes.filter(img => !img.complete);
+      let listas = imagenes.length - pendientes.length;
+      const total = imagenes.length;
+      mostrarAviso(`Preparando PDF… imágenes ${listas} / ${total}`, 0);
+
+      await Promise.race([
+        Promise.all(pendientes.map(img => new Promise(res => {
+          const fin = () => { listas++; mostrarAviso(`Preparando PDF… imágenes ${listas} / ${total}`, 0); res(); };
+          img.addEventListener("load", fin, { once: true });
+          img.addEventListener("error", fin, { once: true });
+        }))),
+        new Promise(res => setTimeout(res, 45000))
+      ]);
+
+      mostrarAviso("En la ventana de impresión elige «Guardar como PDF».", 5000);
+      setTimeout(() => window.print(), 300);
+    }
+
+    /* =========================================================
+       INICIO
+       ========================================================= */
     async function iniciar() {
       const libro = document.getElementById("libro");
 
-      // Mostramos el libro de inmediato (portada + segunda hoja), sin esperar
-      // a que termine de cargar el Google Sheet. Así, si la carga de datos
-      // falla o tarda, el visor igual se ve (no queda la pantalla en blanco).
+      // El libro se muestra de inmediato (portada + contraportada) sin esperar
+      // al Google Sheet: si la carga falla o tarda, el visor igual se ve.
       inicializarVisorLibro();
+      inicializarHerramientas();
 
       try {
         const datos = await cargarDatos();
+        const filas = datos.filter(item => contarCamposConInfo(item) >= 5);
 
-        const itemsConInfo = datos.filter(item => contarCamposConInfo(item) >= 5);
+        accesionesCatalogo = await Promise.all(filas.map(prepararAccesion));
+        const estadisticas = calcularEstadisticas(accesionesCatalogo);
 
-        // Se generan TODAS las fichas en paralelo (todas las traducciones
-        // salen a la vez, no una por una) y recién al final se insertan
-        // juntas en el documento, en un solo golpe.
-        const fichasHtml = await Promise.all(
-          itemsConInfo.map((item, indice) => createFicha(item, 2 + indice))
-        );
+        // Numeración: 1 portada, 2 presentación, 3 descriptores, índice, fichas, créditos (2), contraportada
+        const paginasIndice = Math.ceil(accesionesCatalogo.length / ENTRADAS_POR_PAGINA_INDICE);
+        const primeraFicha = 4 + paginasIndice;
+        const paginaCreditos = primeraFicha + accesionesCatalogo.length;
 
-        libro.insertAdjacentHTML("beforeend", fichasHtml.join(""));
+        const html = [
+          crearPresentacion(accesionesCatalogo, 2),
+          crearPaginaDescriptores(accesionesCatalogo, estadisticas, 3),
+          ...crearPaginasIndice(accesionesCatalogo, primeraFicha, 4),
+          ...accesionesCatalogo.map((a, i) => createFicha(a, primeraFicha + i, estadisticas)),
+          ...crearPaginasCreditos(paginaCreditos)
+        ].join("");
 
-        const pagina = 2 + itemsConInfo.length;
+        const contraportada = document.getElementById("contraportada");
+        contraportada.insertAdjacentHTML("beforebegin", html);
 
-        // Recién ahora que ya se generaron todas las fichas del Google Sheet,
-        // movemos la "segunda hoja" al final del libro y refrescamos el
-        // listado de páginas del visor (sin perder la página que se esté viendo).
-        moverSegundaHojaAlFinal(pagina);
+        document.getElementById("lista-codigos").innerHTML = accesionesCatalogo
+          .map(a => `<option value="${escapeHtml(a.codigo)}"></option>`).join("");
+
+        cargandoFichas = false;
         actualizarListaPaginas();
+
+        // Si se abrió un enlace directo a una ficha (por ejemplo desde un QR), ir a ella.
+        if (HASH_INICIAL) irAId(HASH_INICIAL, false);
       } catch (error) {
         console.error("Error al cargar la hoja:", error);
+        cargandoFichas = false;
+        actualizarListaPaginas();
+        mostrarAviso("No se pudieron cargar las fichas. Revisa tu conexión y recarga la página.", 0);
       }
     }
 
-    iniciar();
+    // Espera a que cargue la librería de QR (defer) antes de iniciar.
+    window.addEventListener("DOMContentLoaded", iniciar);
   </script>
 </body>
 </html>
